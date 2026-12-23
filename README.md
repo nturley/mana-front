@@ -6,6 +6,8 @@ Play against the computer (Easy, Medium or Hard), with a friend on the same scre
 
 This is a 3D remake of [MageGrid](https://github.com/paturley/MageGrid).
 
+The [character viewer](viewer/) shows each mage up close, with animations and spells to play.
+
 ## Run it on your computer
 
 The game has no build step, but it must be served over HTTP. Opening `index.html` directly won't work.
@@ -31,5 +33,6 @@ In the repository, open **Settings > Pages**. Under **Build and deployment**, ch
 | `models/` | Characters |
 | `portraits/` | Commander portraits |
 | `music/`, `sfx/` | Sound |
+| `viewer/` | Character viewer: the five mages with their animations and spells |
 
 Profiles and achievements are saved in each player's own browser.

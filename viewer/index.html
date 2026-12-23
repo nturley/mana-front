@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Elemental mages</title>
+<meta name="claude:search" content="Interactive 3D gallery of rigged, animated elemental mage characters. Pick the fire imp, the lightning boy who rides a storm cloud, the antler boy nature mage, the caped blue frog water mage or the stone golem, then an animation: idle, walk, drift, run, zoom, cast (fireball, water jet, lightning bolt, growing vines), waddle, hop, hit, leap, sway. Orbit, zoom, pause, slow motion, change lighting, show skeleton or clay. Also a character animation viewer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--ink:#f3f1ea;--soft:#b7c4c6;--on:#ffb02e;--dark:#10232b;--panel:#0b181ed9}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#10232b;color:var(--ink);font:16px/1.4 "Alegreya Sans",system-ui,sans-serif;overflow:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#stage,#stage::before{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 42%,#3f7480,#1e424e 48%,#0b1a21)}
+#stage::before{content:"";background:radial-gradient(ellipse at 50% 42%,#7a4a80,#452450 48%,#1f0d25);opacity:0;transition:opacity .4s}
+#stage.golem::before,#stage.volt::before,#stage.bram::before,#stage.frog::before{opacity:1}
+#stage.frog::before{background:radial-gradient(ellipse at 50% 42%,#b08a52,#5e4429 48%,#23170f)}
+#stage.volt::before{background:radial-gradient(ellipse at 50% 42%,#56618f,#2b3358 48%,#10142b)}
+#stage.bram::before{background:radial-gradient(ellipse at 50% 42%,#5d7a55,#2f4a36 48%,#111f17)}
+canvas{position:relative;display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header{position:fixed;left:14px;top:12px;max-width:calc(100% - 28px)}
+h1{font:700 26px/1.05 "Alegreya Sans",system-ui,sans-serif;margin:0 0 6px 6px}
+#load{position:fixed;inset:auto 0 50%;text-align:center;font-size:18px}
+#bar{position:fixed;left:50%;bottom:14px;translate:-50%;width:max-content;max-width:calc(100% - 20px);display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;background:var(--panel);border-radius:14px;padding:10px 14px}
+fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:4px}
+#who{background:var(--panel);border-radius:14px;padding:5px;width:max-content}
+legend{float:left;font-size:14px;color:var(--soft);padding:0 6px 0 0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+button{font:inherit;color:var(--ink);background:none;border:0;border-radius:9px;min-height:44px;padding:0 11px;cursor:pointer}
+button:hover{background:#ffffff1a}button[aria-pressed=true]{background:var(--on);color:var(--dark);font-weight:700}
+:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+@media(max-width:600px){#bar{gap:0 10px;padding:6px 8px}button{padding:0 8px;font-size:15px}legend{font-size:13px}h1{font-size:21px}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;700&display=swap">
+</head><body>
+<div id="stage"></div>
+<header><h1>Elemental mages</h1>
+<fieldset id="who"><legend class="vh">Character</legend><button data-v="imp" aria-pressed="true">Fire</button><button data-v="frog" aria-pressed="false">Water</button><button data-v="volt" aria-pressed="false">Lightning</button><button data-v="bram" aria-pressed="false">Nature</button><button data-v="golem" aria-pressed="false">Earth</button></fieldset></header>
+<div id="load" role="status">Loading…</div>
+<div id="bar">
+<fieldset id="act"><legend>Move</legend><span id="moves"></span></fieldset>
+<fieldset id="time"><legend>Speed</legend><button id="pause" aria-pressed="false">Pause</button><button id="slow" aria-pressed="false">Slow</button></fieldset>
+<fieldset id="view"><legend>View</legend><button data-v="front">Front</button><button data-v="side">Side</button><button data-v="back">Back</button></fieldset>
+<fieldset id="light"><legend>Light</legend><button data-v="studio" aria-pressed="true">Above</button><button data-v="below" aria-pressed="false">Below</button><button data-v="side" aria-pressed="false">Side</button></fieldset>
+<fieldset id="show"><legend>Show</legend><button id="bones" aria-pressed="false">Skeleton</button><button id="clay" aria-pressed="false">Clay</button></fieldset>
+</div>
+<script type="module">
+import * as THREE from './three-bundle.js';
+const {OrbitControls,GLTFLoader,RoomEnvironment}=THREE;
+const $=s=>document.querySelector(s),stage=$('#stage'),msg=$('#load');
+const say=t=>{msg.textContent=t;msg.style.display=t?'':'none'};
+const fail=e=>{console.error(e);say('The model could not load: '+(e?.message||e?.target?.src?.split('?')[0]||e))};
+// one entry per character: its moves, how fast each travels, where it stands
+const CAST={
+ imp:{dim:.8,moves:['Idle','Walk','Run','Cast','Hit'],first:'Cast',speed:{Walk:.1667,Run:.6042},normal:true,glow:.95,yaw:0,at:[0,0,0]},
+ volt:{dim:.78,moves:['Idle','Walk','Run','Cast','Hit'],label:{Walk:'Drift',Run:'Zoom'},first:'Cast',speed:{Walk:.45,Run:1.6},normal:true,glow:0,yaw:0,at:[0,0,0],tall:.52},
+ bram:{dim:.80,moves:['Idle','Walk','Run','Cast','Hit'],first:'Cast',speed:{Walk:.1214,Run:.451},normal:true,glow:0,yaw:0,at:[0,0,0]},
+ frog:{dim:.68,moves:['Idle','Walk','Run','Cast','Hit'],label:{Walk:'Waddle',Run:'Hop'},first:'Cast',speed:{Walk:.1361,Run:.55},normal:true,glow:0,yaw:0,at:[0,0,0],tall:.14,hops:{Run:.42,Cast:.55}},
+ golem:{dim:1,moves:['Idle','Walk','Run','Leap','Sway'],first:'Leap',speed:{Walk:.144,Run:1.392},glow:.55,yaw:-13.7*Math.PI/180,at:[.01,-.419,.03]}};
+try{
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;stage.append(renderer.domElement);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(28,1,.01,50);
+scene.environment=new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(),.03).texture;
+const ctl=new OrbitControls(camera,renderer.domElement);ctl.enableDamping=true;ctl.minDistance=.35;ctl.maxDistance=6;ctl.maxPolarAngle=1.75;
+const lamp=(x,y,z)=>{const l=new THREE.DirectionalLight();l.position.set(x,y,z);l.target.position.y=.42;scene.add(l,l.target);return l};
+const key=lamp(-1.3,2,1.8),fill=lamp(1.8,.9,1.2),rim=lamp(.9,1.7,-1.9);
+key.castShadow=true;key.shadow.mapSize.set(2048,2048);Object.assign(key.shadow.camera,{left:-.7,right:.7,top:.7,bottom:-.7,near:.5,far:5});key.shadow.bias=-.0004;key.shadow.normalBias=.003;key.shadow.radius=5;
+const looks={studio:[[-1.3,2,1.8],0xfff1e0,3.2,0xcfdcff,.9,0xffe3c4,3.2,.75,1.1],below:[[.35,-.35,1.7],0xffa860,5,0x5a4a90,.35,0x8f9cff,1.6,.16,1.25],side:[[-2.4,.65,.5],0xfff0dc,4.6,0x5a5aa0,.3,0xcfd6ff,1.2,.18,1.2]};
+let look='studio',cur0=null;const light=n=>{const a=looks[n];key.position.set(...a[0]);[[key,1],[fill,3],[rim,5]].forEach(([l,i])=>{l.color.set(a[i]);l.intensity=a[i+1]});scene.environmentIntensity=a[7];look=n;renderer.toneMappingExposure=a[8]*(cur0?CAST[cur0.name].dim:1)};
+const floor=new THREE.Mesh(new THREE.CircleGeometry(3,64),new THREE.ShadowMaterial({opacity:.45}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+const yaws={front:0,side:1.57,back:3.14};let goal=null,high=0,last='front';
+const pad=()=>$('#bar').offsetHeight+22,top=()=>innerWidth<=600?104:20;
+const place=(n,now)=>{last=n;const h=stage.clientHeight,free=Math.max(h-pad()-top(),h*.4),r=Math.max((1.10+.5*high)*h/free,1.05/camera.aspect)/.4987,t=new THREE.Vector3(0,.43+.21*high,.02);
+ goal={t,p:new THREE.Vector3(Math.sin(yaws[n])*r,t.y+r*.05,.02+Math.cos(yaws[n])*r)};
+ if(now||matchMedia('(prefers-reduced-motion:reduce)').matches){camera.position.copy(goal.p);ctl.target.copy(t);goal=null}};
+ctl.addEventListener('start',()=>goal=null);
+const size=()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.setViewOffset(w,h,0,Math.round((pad()-top())/2),w,h);camera.updateProjectionMatrix()};
+light('studio');
+// ---- fire: a pool of soft glowing puffs
+const dotTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.35,'rgba(255,255,255,.7)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
+const puffs=[...Array(150)].map(()=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));s.visible=false;s.v=new THREE.Vector3();s.left=0;scene.add(s);return s});
+let np=0;const R=()=>Math.random()-.5,hot=new THREE.Color(0xffe08a),mid=new THREE.Color(0xff7a18),cool=new THREE.Color(0xb01c08);
+const fireCol=[hot,mid,cool],C3=(...h)=>h.map(x=>new THREE.Color(x)),boltCol=C3(0xffffff,0x9fc4ff,0x4a56d8),leafCol=C3(0xf4ffb0,0x9be04a,0x2f7a2a),mistCol=C3(0x55608a,0x3a4268,0x20264a);
+const puff=(p,spread,vx,vy,vz,life,sz,pal)=>{const s=puffs[np=(np+1)%puffs.length];s.position.set(p.x+R()*spread,p.y+R()*spread,p.z+R()*spread);s.v.set(vx,vy,vz);s.life=s.left=life;s.sz=sz;s.pal=pal;s.visible=true};
+const core=new THREE.Mesh(new THREE.IcosahedronGeometry(.021,2),new THREE.MeshBasicMaterial({color:0xffc85a,toneMapped:false}));core.visible=false;const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xff8a20,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));halo.scale.setScalar(.13);core.add(halo);scene.add(core);
+const glow=new THREE.PointLight(0xff8a30,0,1.6,1.6);scene.add(glow);
+const ball={p:new THREE.Vector3(),from:new THREE.Vector3(),seg:'',boom:0},hR=new THREE.Vector3(),hL=new THREE.Vector3(),tip=new THREE.Vector3(),was=new THREE.Vector3();
+let debt=0,ember=0;
+// frames of the Cast clip: lights, first toss, second toss, let go, burst
+const K={lit:12,a1:24,b1:34,a2:44,b2:54,go:75,burst:90};
+const fire=(dt,t)=>{ // t: frame of Cast, or -1
+ let on=false,size=1;
+ if(cur0&&cur0.name==='imp'){const n=cur0.node;
+  n['spell.R'].getWorldPosition(hR);n['spell.L'].getWorldPosition(hL);
+  if((ember+=dt*7)>1){ember=0;tip.set(-.055,.10,.01);n.tail_5.localToWorld(tip);puff(tip,.03,R()*.05,.13+Math.random()*.1,R()*.05,.7,.016)}
+  was.copy(ball.p);glow.color.set(0xff8a30);const seg=t<K.lit?'':t<K.a1?'R':t<K.b1?'RL':t<K.a2?'L':t<K.b2?'LR':t<K.go?'R2':t<K.burst?'fly':'end';
+  if(seg!==ball.seg){if(seg==='end'&&ball.seg==='fly'){ball.boom=1;for(let i=0;i<30;i++){const a=Math.random()*6.283,b=R()*2.4,s=.25+Math.random()*.55;puff(ball.p,.05,Math.cos(a)*Math.cos(b)*s,Math.sin(b)*s+.1,Math.sin(a)*Math.cos(b)*s,.35+Math.random()*.4,.08)}}ball.from.copy(ball.p);ball.seg=seg}
+  on=seg!==''&&seg!=='end';
+  if(on){const arc=(to,a,b)=>{const u=Math.min(1,(t-a)/(b-a)),k=4*u*(1-u);ball.p.lerpVectors(ball.from,to,u);ball.p.y+=.055*k;ball.p.z+=.085*k};
+   if(seg==='R'){if(t<K.lit+2)was.copy(hR);ball.p.copy(hR);size=Math.min(1,(t-K.lit)/7)}else if(seg==='R2'){ball.p.copy(hR);size=1+.45*Math.max(0,(t-K.b2)/(K.go-K.b2))}
+   else if(seg==='L')ball.p.copy(hL);else if(seg==='RL')arc(hL,K.a1,K.b1);else if(seg==='LR')arc(hR,K.a2,K.b2);
+   else{const s=(t-K.go)/30;ball.p.copy(ball.from);ball.p.x+=(0-ball.from.x)*Math.min(1,s*2);ball.p.z+=s*2.1;ball.p.y+=s*.05;size=1.45}
+   for(debt+=dt*(seg==='fly'?170:95);debt>1;debt--)puff(tip.lerpVectors(was,ball.p,Math.random()),.022*size,R()*.06,.10+Math.random()*.13,R()*.06,.22+Math.random()*.22,.062*size)}
+ }
+ core.visible=on;core.position.copy(ball.p);core.scale.setScalar(size*(1+.12*R()));
+ ball.boom*=Math.exp(-dt*7);glow.position.copy(ball.p);if(!on)glow.position.y+=.05;glow.intensity=(on?.42*size*(1+.25*R()):0)+ball.boom*1.6;
+ drift(dt)
+};
+const drift=dt=>{
+ for(const s of puffs)if(s.visible){s.left-=dt;if(s.left<=0){s.visible=false;continue}const u=1-s.left/s.life;s.position.addScaledVector(s.v,dt);s.v.multiplyScalar(Math.exp(-dt*1.5));s.scale.setScalar(s.sz*(u<.2?.6+2*u:1.25-1.1*u));const k=s.pal||fireCol;s.material.color.copy(u<.35?k[0]:k[1]).lerp(u<.35?k[1]:k[2],u<.35?u/.35:(u-.35)/.65);s.material.opacity=.42*(1-u)}
+};
+// ---- lightning: jagged ribbons that always face the camera
+const arcs=[...Array(14)].map(()=>{const N=22,g=new THREE.BufferGeometry(),pos=new Float32Array(N*4*3),idx=[];for(let l=0;l<2;l++)for(let i=0;i<N-1;i++){const a=(l*N+i)*2;idx.push(a,a+1,a+2,a+1,a+3,a+2)}
+ const col=new Float32Array(N*4*3);for(let i=0;i<N*2;i++)for(let k=0;k<2;k++)col.set(i<N?[.10,.14,.42]:[.85,.93,1],(i*2+k)*3);
+ g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));g.setIndex(idx);const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false}));mesh.frustumCulled=false;mesh.visible=false;scene.add(mesh);return{mesh,pos,N,left:0,life:1}});
+let na=0;const A=new THREE.Vector3(),B=new THREE.Vector3(),D=new THREE.Vector3(),Q=new THREE.Vector3(),W=new THREE.Vector3();
+const zap=(a,b,jag,wide,life)=>{const s=arcs[na=(na+1)%arcs.length],pts=[...Array(s.N)].map((_,i)=>new THREE.Vector3().lerpVectors(a,b,i/(s.N-1)));
+ for(let st=s.N-1,am=jag;st>1;st=Math.ceil(st/2),am*=.55)for(let i=0;i+st<s.N;i+=st){const m=i+(st>>1);if(m===i)continue;pts[m].lerpVectors(pts[i],pts[i+st],(m-i)/st);pts[m].x+=R()*am;pts[m].y+=R()*am;pts[m].z+=R()*am}
+ for(let i=0;i<s.N;i++){D.subVectors(pts[Math.min(i+1,s.N-1)],pts[Math.max(i-1,0)]);Q.subVectors(camera.position,pts[i]);W.crossVectors(D,Q).normalize();const t=1-.75*Math.pow(i/(s.N-1),3);for(let l=0;l<2;l++){const w=wide*(l?.32:1.25)*t;for(let k=0;k<2;k++){const o=((l*s.N+i)*2+k)*3,z=k?w:-w;s.pos[o]=pts[i].x+W.x*z;s.pos[o+1]=pts[i].y+W.y*z;s.pos[o+2]=pts[i].z+W.z*z}}}
+ s.mesh.geometry.attributes.position.needsUpdate=true;s.left=s.life=life;s.mesh.visible=true;return pts};
+let flashed=0,tick=0,struck=false,rumble=0;const hit3=new THREE.Vector3(),skyP=new THREE.Vector3();
+const V={charge:22,full:44,slam:60};
+const storm=(dt,t,clip)=>{const n=cur0.node;if(t<V.slam)struck=false;n['spell.R'].getWorldPosition(hR);n.cloud.getWorldPosition(tip);
+ tick+=dt;const zoom=clip==='Run',charge=t<0?0:t<V.slam-3?Math.max(0,Math.min(1,(t-V.charge)/(V.full-V.charge))):0;
+ // little arcs crawling round the cloud, now and then
+ if(tick>.05){tick=0;
+  if(Math.random()<(charge?.35+charge*.4:zoom?.28:.07)){const a=Math.random()*6.283,b=a+.5+Math.random()*.7;A.set(Math.cos(a)*.31,-.02+R()*.08,Math.sin(a)*.22).add(tip);B.set(Math.cos(b)*.31,-.02+R()*.08,Math.sin(b)*.22).add(tip);zap(A,B,.09,.0045,.10);rumble=Math.max(rumble,.5)}
+  if(charge>0){const a=Math.random()*6.283,rr=.09+.07*Math.random();A.copy(hR);B.set(Math.cos(a)*rr,Math.sin(a)*rr+.05,R()*.12).add(hR);zap(A,B,.05,.004+.002*charge,.09);
+   if(Math.random()<.6*charge){n.head.getWorldPosition(A);const h=Math.random()*3.1;A.x+=Math.cos(h)*.16;A.y+=.24+Math.sin(h)*.13;A.z+=.02+R()*.2;B.copy(A);B.x+=Math.cos(h)*.10+R()*.06;B.y+=Math.sin(h)*.10+R()*.05;zap(A,B,.05,.004,.10)}}
+  // wisps left behind when he moves
+  if(clip==='Walk'||zoom){A.copy(tip);A.x+=R()*.4;A.z-=.2;A.y+=R()*.08-.02;puff(A,.04,R()*.04,0,zoom?-1.1:-.4,zoom?.5:.9,zoom?.16:.13,mistCol)}}
+ if(charge>0){puff(hR,.02,R()*.1,.05+R()*.1,R()*.1,.16,.05+.05*charge,boltCol)}
+ if(t>=V.slam&&!struck){struck=true;if(t<V.slam+12){flashed=1;hit3.set(-.36,.01,.50);skyP.set(-.30,2.6,.25);const main=zap(skyP,hit3,.34,.022,.34);zap(skyP,hit3,.42,.013,.22);for(let i=0;i<5;i++){A.copy(main[5+i*3]);B.copy(A);B.x-=.05+Math.random()*.35;B.y-=.12+Math.random()*.22;B.z+=R()*.3;zap(A,B,.12,.007,.20)}
+  for(let i=0;i<34;i++){const a=Math.random()*6.283,sp=.3+Math.random()*.9;puff(hit3,.03,Math.cos(a)*sp,.15+Math.random()*.9,Math.sin(a)*sp,.25+Math.random()*.35,.06,boltCol)}}}
+ if(struck&&t<V.slam+16&&t>=V.slam&&Math.random()<dt*22){const a=Math.random()*6.283;B.set(Math.cos(a)*.22,.004,Math.sin(a)*.2).add(hit3);zap(hit3,B,.07,.005,.1)}
+ flashed*=Math.exp(-dt*9);rumble*=Math.exp(-dt*8);cur0.cloud.emissiveIntensity=.35*rumble+.3*charge*(.6+.4*Math.random())+.5*flashed;
+ if(flashed>.03){glow.color.set(0xaec4ff);glow.position.copy(hit3);glow.position.y=.35;glow.intensity=5*flashed}else if(charge>0){glow.color.set(0x9db8ff);glow.position.copy(hR);glow.position.z+=.08;glow.intensity=.5*charge*(.6+.5*Math.random())}
+ for(const a of arcs)if(a.mesh.visible){a.left-=dt;if(a.left<=0)a.mesh.visible=false;else a.mesh.material.opacity=Math.min(1,a.left/a.life*1.4)*(.75+.25*Math.random())}};
+// ---- vines: curling stems that grow out of the ground, with leaves and flowers
+const vineSet=new THREE.Group();vineSet.visible=false;scene.add(vineSet);
+const stemMat=new THREE.MeshStandardMaterial({color:0x4f8a2c,roughness:.7}),leafMat=new THREE.MeshStandardMaterial({color:0x7cc043,roughness:.6,side:THREE.DoubleSide}),petalMat=new THREE.MeshStandardMaterial({color:0xff8fc4,roughness:.6,side:THREE.DoubleSide}),heartMat=new THREE.MeshStandardMaterial({color:0xffc83a,roughness:.5});
+const leafGeo=(()=>{const g=new THREE.BufferGeometry(),L=[[0,0,0],[.35,.25,.10],[.42,.55,.13],[0,1,0],[-.42,.55,.13],[-.35,.25,.10],[0,.5,-.02]],f=[0,1,6,1,2,6,2,3,6,3,4,6,4,5,6,5,0,6];g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(L.flat()),3));g.setIndex(f);g.computeVertexNormals();return g})();
+const RINGS=44,SIDES=7,vines=[[-.40,.12,.74,1],[.40,.14,.70,-1],[-.33,-.24,.82,-1],[.34,-.22,.79,1],[-.24,.36,.34,1],[.25,.37,.32,-1]].map(([x,z,h,turn],vi)=>{
+ const path=[...Array(RINGS)].map((_,i)=>{const u=i/(RINGS-1),lean=Math.sin(u*2.2)*.10,c=Math.max(0,(u-.62)/.38),an=u*6.5*turn+vi,cu=c*c*5.2;const s=Math.sign(x);
+  return new THREE.Vector3(x+s*lean+Math.cos(an)*.075*u-s*.10*(1-Math.cos(cu*.75))*c, h*(Math.min(u,.62)/.62*.80)+h*.20*Math.sin(Math.min(1,c*1.5)*Math.PI/2)-h*.12*c*c, z+Math.sin(an)*.075*u+.05*c)});
+ const g=new THREE.BufferGeometry(),pos=new Float32Array(RINGS*SIDES*3),nor=new Float32Array(RINGS*SIDES*3),idx=[];for(let i=0;i<RINGS-1;i++)for(let k=0;k<SIDES;k++){const a=i*SIDES+k,b=i*SIDES+(k+1)%SIDES;idx.push(a,b,a+SIDES,b,b+SIDES,a+SIDES)}
+ g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));g.setIndex(idx);const mesh=new THREE.Mesh(g,stemMat);mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;vineSet.add(mesh);
+ const leaves=[...Array(9)].map((_,i)=>{const u=.14+i*.088,m=new THREE.Mesh(leafGeo,leafMat);m.castShadow=true;vineSet.add(m);const a=i*2.4+vi;m.rotation.set(.9*Math.cos(a),a,1.0*(i%2?1:-1),'YXZ');return{m,u,sz:(.120-.006*i)*(h<.5?.8:1)}});
+ const fl=new THREE.Group();for(let i=0;i<6;i++){const p=new THREE.Mesh(leafGeo,petalMat);p.rotation.set(1.05,i*Math.PI/3,0,'YXZ');p.castShadow=true;fl.add(p)}const ht=new THREE.Mesh(new THREE.IcosahedronGeometry(.26,1),heartMat);ht.position.y=.1;fl.add(ht);fl.rotation.set(.9,0,-Math.sign(x)*.25);vineSet.add(fl);
+ return{path,g,pos,nor,leaves,fl,h,late:vi>3?.16:vi>1?.08:0}});
+const ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)},pop=x=>{x=Math.min(1,Math.max(0,x));return x<=0?0:1+2.2*Math.pow(x-1,3)+1.2*Math.pow(x-1,2)};
+const G={start:30,full:66,fade:92,gone:116};let windy=0;
+const grow=(dt,t)=>{windy+=dt;const on=t>=G.start&&t<G.gone;vineSet.visible=on;if(!on){if(t>=14&&t<G.start&&Math.random()<dt*40){A.set(R()*.8,.01,.1+R()*.6);puff(A,.02,0,.12,0,.5,.03,leafCol)}return}
+ for(const v of vines){const w=(t-G.start)/(G.full-G.start),back=ease((t-G.fade)/(G.gone-G.fade)),len=Math.max(.001,ease((w-v.late)/(1-v.late-.05))*(1-back)),r0=.017*(v.h<.5?.75:1)*Math.min(1,len*3);
+  for(let i=0;i<RINGS;i++){const u=i/(RINGS-1)*len,f=u*(RINGS-1),k=Math.min(RINGS-2,Math.floor(f));A.lerpVectors(v.path[k],v.path[k+1],f-k);D.subVectors(v.path[k+1],v.path[k]).normalize();A.x+=Math.sin(windy*2+u*3)*.012*u;Q.set(1,0,0).cross(D).normalize();W.crossVectors(D,Q);const rr=r0*(1-.80*u)*Math.min(1,(1-i/(RINGS-1))*5+.05);
+   for(let q=0;q<SIDES;q++){const a=q/SIDES*6.2832,c=Math.cos(a),s=Math.sin(a),o=(i*SIDES+q)*3;for(let e=0;e<3;e++){const nn=Q.getComponent(e)*c+W.getComponent(e)*s;v.nor[o+e]=nn;v.pos[o+e]=A.getComponent(e)+nn*rr}}}
+  v.g.attributes.position.needsUpdate=v.g.attributes.normal.needsUpdate=true;
+  const at=u=>{const f=u*(RINGS-1),k=Math.min(RINGS-2,Math.floor(f));A.lerpVectors(v.path[k],v.path[k+1],f-k);A.x+=Math.sin(windy*2+u*3)*.012*u;return A};
+  for(const l of v.leaves){const k=pop((len-l.u)*5);l.m.visible=k>.01;l.m.position.copy(at(l.u));l.m.scale.setScalar(Math.max(.001,l.sz*k))}
+  const k=pop((len-.93)*14);v.fl.visible=k>.01;v.fl.position.copy(at(len));v.fl.scale.setScalar(Math.max(.001,(v.h<.5?.055:.07)*k));
+  if(len<.95&&back===0&&Math.random()<dt*14)puff(at(len),.03,R()*.1,.08,R()*.1,.5,.035,leafCol)}
+ if(t>G.full-8&&t<G.gone&&Math.random()<dt*26){A.set(R()*.95,.15+Math.random()*.7,R()*.6+.1);puff(A,.02,R()*.06,.10,R()*.06,1.0,.028,leafCol)}
+ const lit=ease((t-G.start)/20)*(1-ease((t-G.fade)/20));glow.color.set(0xb8ff7a);glow.position.set(0,.25,.45);glow.intensity=.35*lit};
+// ---- water: a wobbling stream from his mouth, loose drops, and a puddle where it lands
+const waterSet=new THREE.Group();waterSet.visible=false;scene.add(waterSet);
+const wet=new THREE.MeshPhysicalMaterial({color:0x38b6ff,roughness:.08,metalness:0,transparent:true,opacity:.78,clearcoat:1,emissive:0x0b5fa8,emissiveIntensity:.35}),foam=new THREE.MeshStandardMaterial({color:0x8fdcff,roughness:.3,emissive:0x3a9ad8,emissiveIntensity:.25});
+const JR=46,JS=12,jetG=new THREE.BufferGeometry(),jp=new Float32Array(JR*JS*3),jn=new Float32Array(JR*JS*3);{const ix=[];for(let i=0;i<JR-1;i++)for(let k=0;k<JS;k++){const a=i*JS+k,b=i*JS+(k+1)%JS;ix.push(a,b,a+JS,b,b+JS,a+JS)}jetG.setAttribute('position',new THREE.BufferAttribute(jp,3));jetG.setAttribute('normal',new THREE.BufferAttribute(jn,3));jetG.setIndex(ix)}
+const jet=new THREE.Mesh(jetG,wet);jet.frustumCulled=false;jet.castShadow=true;waterSet.add(jet);
+const puddle=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshPhysicalMaterial({color:0x3aa7e8,roughness:.05,transparent:true,opacity:.55,clearcoat:1,depthWrite:false}));puddle.rotation.x=-Math.PI/2;puddle.position.y=.004;waterSet.add(puddle);
+const ND=170,dropM=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),foam,ND);dropM.frustumCulled=false;dropM.castShadow=true;scene.add(dropM);const drops=[...Array(ND)].map(()=>({p:new THREE.Vector3(),v:new THREE.Vector3(),left:0,sz:0}));let nd=0,wdebt=0,wave=0,pud=0,pudAt=1;const dq=new THREE.Object3D(),mouthP=new THREE.Vector3(),mouthD=new THREE.Vector3(),GV=2.2;
+const drip=(p,vx,vy,vz,life,sz)=>{const d=drops[nd=(nd+1)%ND];d.p.copy(p);d.v.set(vx,vy,vz);d.left=life;d.sz=sz};
+const J0={go:38,end:76};
+const splashDrops=dt=>{for(let i=0;i<ND;i++){const d=drops[i];if(d.left>0){d.left-=dt;d.v.y-=GV*1.5*dt;d.p.addScaledVector(d.v,dt);if(d.p.y<.006){d.p.y=.006;d.v.set(0,0,0);d.left=Math.min(d.left,.05)}}const k=d.left>0?d.sz*Math.min(1,d.left*8):0;dq.position.copy(d.p);dq.scale.set(k,k*(1+Math.min(1.2,d.v.length()*.35)),k);dq.quaternion.setFromUnitVectors(A.set(0,1,0),d.v.lengthSq()>.01?B.copy(d.v).normalize():A);dq.updateMatrix();dropM.setMatrixAt(i,dq.matrix)}dropM.instanceMatrix.needsUpdate=true};
+splashDrops(0);dropM.visible=false; // hidden until the frog needs them
+const spout=(dt,t)=>{wave+=dt;const n=cur0.node;n['spell.mouth'].getWorldPosition(mouthP);n.head.getWorldDirection(mouthD);
+ const on=t>=J0.go&&t<J0.end+26;waterSet.visible=on;
+ if(on){const s=(t-J0.go)/30,off=Math.max(0,(t-J0.end)/30),flat=Math.hypot(mouthD.x,mouthD.z)||1,vx=mouthD.x/flat*.80,vz=mouthD.z/flat*.80,vy=.40,h=Math.max(.05,mouthP.y),land=(vy+Math.sqrt(vy*vy+2*GV*h))/GV,t1=Math.min(land,s),t0=Math.min(t1,off);jet.visible=t1>t0+.01;
+  const P0=(u,o)=>o.set(mouthP.x+vx*u,mouthP.y+vy*u-.5*GV*u*u,mouthP.z+vz*u);
+  for(let i=0;i<JR;i++){const f=i/(JR-1),u=t0+(t1-t0)*f;P0(u,A);D.set(vx,vy-GV*u,vz).normalize();Q.set(1,0,0).cross(D).normalize();W.crossVectors(D,Q);const cap=Math.min(1,(1-f)*9+(t1<land?.05:.75))*(off>0?Math.min(1,f*7+.05):Math.min(1,f*9+.45)),rr=(.034+.060*u/land)*cap*(1+.13*Math.sin(u*26-wave*38)+.08*Math.sin(u*47-wave*61+1));
+   for(let q=0;q<JS;q++){const a=q/JS*6.2832,rip=1+.10*Math.sin(a*3+u*18-wave*30),c=Math.cos(a),z=Math.sin(a),o=(i*JS+q)*3;for(let e=0;e<3;e++){const nn=Q.getComponent(e)*c+W.getComponent(e)*z;jn[o+e]=nn;jp[o+e]=A.getComponent(e)+nn*rr*rip}jp[o+1]=Math.max(.004,jp[o+1])}}
+  jetG.attributes.position.needsUpdate=jetG.attributes.normal.needsUpdate=true;
+  P0(land,B);const hits=s>land&&off<land;puddle.position.set(B.x,.004,B.z);if(hits)pud=Math.min(1,pud+dt*1.8);const fade=Math.max(0,1-Math.max(0,off-.45)*2.4);puddle.scale.setScalar(Math.max(.001,.36*Math.sqrt(pud)*(1+.03*Math.sin(wave*20))));puddle.material.opacity=.55*fade;
+  for(wdebt+=dt*(jet.visible?95:0);wdebt>1;wdebt--){if(hits&&Math.random()<.72){P0(land,B);B.y=.03;const a=Math.random()*6.283,k=.25+Math.random()*.75;drip(B,Math.cos(a)*k,.5+Math.random()*1.1,Math.sin(a)*k,.9,.006+Math.random()*.011)}else{const u=t0+(t1-t0)*Math.random();P0(u,B);drip(B,vx+R()*.7,vy-GV*u+R()*.7,vz+R()*.7,.8,.004+Math.random()*.008)}}
+ }else{pud=0;wdebt=0}
+};
+// ---- characters load the first time they are picked
+const tl=new THREE.TextureLoader(),tex=async(n,c)=>{const t=await tl.loadAsync(n);t.flipY=false;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(c)t.colorSpace=THREE.SRGBColorSpace;return t};
+const model=async n=>{const r=await fetch(n+'.glb');if(!r.ok)throw Error(n+'.glb: '+r.status);return new GLTFLoader().parseAsync(await r.arrayBuffer(),'')};
+const ready={},clay=new THREE.MeshStandardMaterial({color:0xb4b0aa,roughness:.8,side:THREE.DoubleSide});
+let showBones=false,showClay=false,cur=null,want='';
+const load=async name=>{const d=CAST[name],[m,color,orm,glowMap,normal]=await Promise.all([model(name),tex(name+'_color.webp',true),tex(name+'_orm.webp'),d.normal?null:tex(name+'_glow.webp',true),d.normal?tex(name+'_normal.webp'):null]);
+ const paint=new THREE.MeshStandardMaterial({map:color,roughnessMap:orm,aoMap:orm,roughness:1,metalness:0,side:THREE.DoubleSide});if(normal){paint.normalMap=normal;paint.normalScale.set(1,-1)}
+ const flame=paint.clone();Object.assign(flame,{emissiveMap:glowMap||color,emissiveIntensity:d.glow});flame.emissive.set(0xffffff);const cloud=new THREE.MeshStandardMaterial({color:0xaab0c8,vertexColors:true,roughness:.95,emissive:0x8fa8ff,emissiveIntensity:0});const skinOf=o=>o.material.name==='Cloud'?cloud:name==='golem'||o.material.name==='Flame'?flame:paint;
+ const box=new THREE.Group();box.rotation.y=d.yaw;box.add(m.scene);m.scene.position.set(-d.at[0],-d.at[1],-d.at[2]);
+ const c={name,box,cloud,meshes:[],dots:[],node:{},clips:m.animations,mixer:new THREE.AnimationMixer(m.scene)};
+ // the loader drops the dot in names like hand.R; keep them findable by their original name
+ m.scene.traverse(o=>{c.node[o.userData.name||o.name]=o;if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false;o.material=o.paint=skinOf(o);c.meshes.push(o)}});
+ m.scene.traverse(o=>{if(o.isBone&&!o.name.startsWith('lid'))c.dots.push(o)});c.dots=c.dots.map(o=>{const s=new THREE.Mesh(new THREE.SphereGeometry(name==='imp'?.007:.011,12,8),new THREE.MeshBasicMaterial({color:0x5dffd0,depthTest:false,transparent:true}));s.renderOrder=9;o.add(s);return s});
+ c.bones=new THREE.SkeletonHelper(m.scene);c.bones.material.depthTest=false;c.bones.material.vertexColors=false;c.bones.material.color.set(0x5dffd0);return c};
+const dress=()=>{if(!cur0)return;cur0.bones.visible=showBones;cur0.dots.forEach(d=>d.visible=showBones);cur0.meshes.forEach(m=>m.material=showClay?clay:m.paint)};
+const play=n=>{const a=cur0.mixer.clipAction(cur0.clips.find(c=>c.name===n));if(cur===a)return;a.reset().play();if(cur)cur.crossFadeTo(a,.3);cur=a;$('#moves').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===n));const h=n==='Leap'?1:CAST[cur0.name].hops?.[n]||CAST[cur0.name].tall||0;if(h!==high){high=h;place(last)}};
+const pick=async name=>{want=name;$('#who').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===name));if(!ready[name]){say('Loading…');ready[name]=load(name);ready[name].catch(()=>delete ready[name])}
+ const c=await ready[name];if(want!==name)return;say('');if(cur0===c)return;if(cur0){scene.remove(cur0.box,cur0.bones);cur0.mixer.stopAllAction()}
+ puffs.forEach(p=>p.visible=false);ball.seg='';dropM.visible=name==='frog';ball.boom=0;core.visible=false;arcs.forEach(a=>a.mesh.visible=false);vineSet.visible=false;waterSet.visible=false;drops.forEach(d=>d.left=0);flashed=0;cur0=c;cur=null;light(look);scene.add(c.box,c.bones);stage.className=name;dress();going=0;
+ $('#moves').replaceChildren(...CAST[name].moves.map(m=>{const b=document.createElement('button');b.dataset.v=m;b.textContent=CAST[name].label?.[m]||m;return b}));size();high=CAST[name].tall||0;play(CAST[name].first);place(last,true)};
+const press=(f,b)=>f.querySelectorAll('button[aria-pressed]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+const flip=(id,f)=>{$(id).onclick=e=>{const v=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',v);f(v)}};
+let paused=false,rate=1;flip('#pause',v=>paused=v);flip('#slow',v=>rate=v?.35:1);flip('#bones',v=>{showBones=v;dress()});flip('#clay',v=>{showClay=v;dress()});
+$('#light').onclick=e=>{const v=e.target.dataset.v;if(v){light(v);press($('#light'),e.target)}};
+$('#act').onclick=e=>{const v=e.target.dataset.v;if(v&&cur0)play(v)};$('#view').onclick=e=>{const v=e.target.dataset.v;if(v)place(v)};
+$('#who').onclick=e=>{const v=e.target.dataset.v;if(v)pick(v).catch(fail)};
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)$('#pause').click();
+// pebbles slide back at exactly the walking or running speed, so the feet stay planted
+const pebbles=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.02,0),new THREE.MeshStandardMaterial({color:0x66717a,roughness:.95,flatShading:true}),70);
+pebbles.castShadow=pebbles.receiveShadow=true;pebbles.frustumCulled=false;scene.add(pebbles);
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647,spots=[];
+while(spots.length<70){const x=(rnd()-.5)*2.6,z=(rnd()-.5)*2.8;if(Math.abs(x)>.34)spots.push({x,z,s:.35+rnd()*.95,r:rnd()*6})}
+let gone=0,going=0;const o3=new THREE.Object3D();
+const ground=since=>{spots.forEach((p,i)=>{const z=((p.z-gone+1.4)%2.8+2.8)%2.8-1.4,f=Math.min(1,(1.4-Math.abs(z))*4),far=Math.hypot(p.x,z),q=since-far*.12,hop=q>0&&q<.3?Math.sin(q/.3*Math.PI)*.075*Math.max(0,1.3-far)*(.5+p.s*.5):0;o3.position.set(p.x,.006*p.s+hop,z);o3.rotation.set(p.r,p.r*2,0);o3.scale.set(p.s*f,p.s*f*.7,p.s*f);o3.updateMatrix();pebbles.setMatrixAt(i,o3.matrix)});pebbles.instanceMatrix.needsUpdate=true};ground(9);
+const step=dt=>{if(!cur0||!cur)return;cur0.mixer.update(dt);const n=cur.getClip().name;going+=((CAST[cur0.name].speed[n]||0)-going)*Math.min(1,dt*8);gone+=going*dt;ground(n==='Leap'&&cur.time>=1.75?cur.time-1.75:9);cur0.box.updateMatrixWorld(true);const f=n==='Cast'?cur.time*30:-1;if(cur0.name==='imp')fire(dt,f);else{glow.intensity=0;if(cur0.name==='volt')storm(dt,f,n);else if(cur0.name==='bram')grow(dt,f);else if(cur0.name==='frog')spout(dt,f);splashDrops(dt);drift(dt)}};
+const clock=new THREE.Clock();
+const frame=()=>{const dt=Math.min(clock.getDelta(),.1);if(!paused)step(dt*rate);if(goal){camera.position.lerp(goal.p,.12);ctl.target.lerp(goal.t,.12);if(camera.position.distanceTo(goal.p)<.002)goal=null}ctl.update();renderer.render(scene,camera)};
+addEventListener('resize',()=>{size();place(last,true)});size();place('front',true);
+const still=(n,t)=>{cur0.mixer.stopAllAction();cur=null;ball.seg='';play(n);for(let i=0;i<Math.round(t*30);i++)step(1/30);step(0);place(last,true);ctl.update();renderer.render(scene,camera)};
+const turn=a=>{const t=ctl.target,r=camera.position.distanceTo(t);camera.position.set(t.x+Math.sin(a)*r,t.y+r*.05,t.z+Math.cos(a)*r);ctl.update();renderer.render(scene,camera)};
+window.viewer={still,turn,place,light,pick};
+await pick('imp');window.viewer.ready=true;
+if(!window.__still)renderer.setAnimationLoop(frame);
+}catch(e){fail(e)}
+</script></body></html>
